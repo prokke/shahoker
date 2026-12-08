@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
+  Bot,
   Check,
   Coins,
   Copy,
@@ -41,6 +42,7 @@ export function App() {
 
   // Room state
   const [roomId, setRoomId] = useState<string | null>(null);
+  const [isBotRoom, setIsBotRoom] = useState(false);
   const [game, setGame] = useState<ClientGameState | null>(null);
   const [seats, setSeats] = useState<SeatsInfo>({ w: null, b: null });
   const [rematchVotes, setRematchVotes] = useState<Color[]>([]);
@@ -93,6 +95,7 @@ export function App() {
           window.history.replaceState({}, '', url.toString());
         } else if (msg.type === 'state') {
           setRoomId(msg.roomId);
+          setIsBotRoom(Boolean(msg.isBotRoom));
           setSeats(msg.seats);
           setRematchVotes(msg.rematchVotes || []);
           setGame(msg.state);
@@ -131,6 +134,18 @@ export function App() {
     localStorage.setItem('shahoker_name', cleanName);
     sendMsg({
       type: 'create_room',
+      name: cleanName,
+      mode,
+      queenBonus,
+      color: preferredColor,
+    });
+  };
+
+  const handleCreateBotRoom = () => {
+    const cleanName = playerName.trim() || 'Игрок';
+    localStorage.setItem('shahoker_name', cleanName);
+    sendMsg({
+      type: 'create_bot_room',
       name: cleanName,
       mode,
       queenBonus,
@@ -313,12 +328,21 @@ export function App() {
                 />
               </label>
 
-              <button
-                type="submit"
-                className="w-full py-3 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-base shadow-lg transition active:scale-[0.99]"
-              >
-                Создать комнату
-              </button>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                <button
+                  type="submit"
+                  className="w-full py-3 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-sm sm:text-base shadow-lg transition active:scale-[0.99]"
+                >
+                  Создать комнату
+                </button>
+                <button
+                  type="button"
+                  onClick={handleCreateBotRoom}
+                  className="w-full py-3 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white font-bold text-sm sm:text-base shadow-lg transition active:scale-[0.99] inline-flex items-center justify-center gap-2"
+                >
+                  <Bot className="w-4 h-4" /> Играть с ботом
+                </button>
+              </div>
             </form>
           </div>
 
@@ -537,7 +561,9 @@ export function App() {
                   className="w-full inline-flex items-center justify-center gap-2 py-2.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 disabled:bg-slate-700 disabled:text-slate-400 text-slate-950 font-bold text-sm transition"
                 >
                   <RotateCcw className="w-4 h-4" />
-                  {rematchVotes.includes(game.myColor)
+                  {isBotRoom
+                    ? 'Сыграть ещё раз'
+                    : rematchVotes.includes(game.myColor)
                     ? `Ожидаем соперника (${rematchVotes.length}/2)`
                     : `Реванш (${rematchVotes.length}/2)`}
                 </button>

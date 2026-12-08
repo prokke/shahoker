@@ -4,6 +4,7 @@ import fs from 'fs';
 import http from 'http';
 import path from 'path';
 import { WebSocket, WebSocketServer } from 'ws';
+import { chooseBotAction, isBotTurn } from '../shared/bot';
 import { applyAction, createInitialGameState, sanitizeStateForPlayer } from '../shared/engine';
 import { ClientAction, Color, GameSettings, GameState } from '../shared/types';
 
@@ -22,6 +23,9 @@ interface Room {
   state: GameState;
   rematchVotes: Set<Color>;
   lastActivity: number;
+  isBotRoom: boolean;
+  botColor: Color | null;
+  botTimer: ReturnType<typeof setTimeout> | null;
 }
 
 const PORT = Number(process.env.PORT || 3001);
@@ -56,6 +60,7 @@ function broadcastRoom(room: Room) {
         JSON.stringify({
           type: 'state',
           roomId: room.id,
+          isBotRoom: room.isBotRoom,
           seats: seatsInfo,
           rematchVotes: Array.from(room.rematchVotes),
           state: sanitizeStateForPlayer(room.state, color),
@@ -70,6 +75,7 @@ function broadcastRoom(room: Room) {
         JSON.stringify({
           type: 'state',
           roomId: room.id,
+          isBotRoom: room.isBotRoom,
           seats: seatsInfo,
           rematchVotes: Array.from(room.rematchVotes),
           state: sanitizeStateForPlayer(room.state, 'spectator'),
@@ -77,6 +83,35 @@ function broadcastRoom(room: Room) {
       );
     }
   }
+}
+
+function scheduleBotTurn(room: Room) {
+  if (!room.isBotRoom || !room.botColor) return;
+  if (room.botTimer) {
+    clearTimeout(room.botTimer);
+    room.botTimer = null;
+  }
+  const botColor = room.botColor;
+  if (!isBotTurn(room.state, botColor)) return;
+
+  // Ack showdown immediately so human can inspect cards at their own pace
+  if (room.state.phase === 'showdown_pause') {
+    applyAction(room.state, botColor, { type: 'ack_showdown' });
+    broadcastRoom(room);
+    return;
+  }
+
+  const delay = room.state.phase === 'conflict' ? 700 : 500;
+  room.botTimer = setTimeout(() => {
+    room.botTimer = null;
+    if (!isBotTurn(room.state, botColor)) return;
+    const action = chooseBotAction(room.state, botColor);
+    if (action) {
+      applyAction(room.state, botColor, action);
+      broadcastRoom(room);
+      scheduleBotTurn(room);
+    }
+  }, delay);
 }
 
 function sendError(ws: WebSocket, message: string) {
@@ -149,6 +184,9 @@ wss.on('connection', (ws) => {
         state: createInitialGameState(settings),
         rematchVotes: new Set(),
         lastActivity: Date.now(),
+        isBotRoom: false,
+        botColor: null,
+        botTimer: null,
       };
       room.seats[assignedColor] = { token, name, ws, connected: true };
       rooms.set(roomId, room);
@@ -159,6 +197,50 @@ wss.on('connection', (ws) => {
 
       ws.send(JSON.stringify({ type: 'joined', roomId, color: assignedColor, token }));
       broadcastRoom(room);
+      return;
+    }
+
+    if (msg.type === 'create_bot_room') {
+      const mode = msg.mode === '6x6' ? '6x6' : '8x8';
+      const queenBonus = msg.queenBonus !== false;
+      const preferredColor: 'w' | 'b' | 'random' =
+        msg.color === 'w' || msg.color === 'b' ? msg.color : 'random';
+      const humanColor: Color =
+        preferredColor === 'random' ? (Math.random() < 0.5 ? 'w' : 'b') : preferredColor;
+      const botColor: Color = humanColor === 'w' ? 'b' : 'w';
+      const name = String(msg.name || 'Игрок').trim().slice(0, 20) || 'Игрок';
+
+      const settings: GameSettings = {
+        mode,
+        queenBonus,
+        startingStack: 1000,
+        ante: 10,
+      };
+      const roomId = generateRoomCode();
+      const token = generateToken();
+      const room: Room = {
+        id: roomId,
+        settings,
+        seats: { w: null, b: null },
+        spectators: new Set(),
+        state: createInitialGameState(settings),
+        rematchVotes: new Set(),
+        lastActivity: Date.now(),
+        isBotRoom: true,
+        botColor,
+        botTimer: null,
+      };
+      room.seats[humanColor] = { token, name, ws, connected: true };
+      room.seats[botColor] = { token: 'BOT', name: 'Бот 🤖', ws: null, connected: true };
+      rooms.set(roomId, room);
+
+      meta.roomId = roomId;
+      meta.color = humanColor;
+      meta.token = token;
+
+      ws.send(JSON.stringify({ type: 'joined', roomId, color: humanColor, token }));
+      broadcastRoom(room);
+      scheduleBotTurn(room);
       return;
     }
 
@@ -241,6 +323,7 @@ wss.on('connection', (ws) => {
         return;
       }
       broadcastRoom(room);
+      scheduleBotTurn(room);
       return;
     }
 
@@ -248,12 +331,18 @@ wss.on('connection', (ws) => {
       if (meta.color !== 'w' && meta.color !== 'b') return;
       if (room.state.phase !== 'game_over') return;
       room.rematchVotes.add(meta.color);
+      if (room.isBotRoom && room.botColor) {
+        room.rematchVotes.add(room.botColor);
+      }
       if (room.rematchVotes.has('w') && room.rematchVotes.has('b')) {
         // Swap colors for fairness
         const oldW = room.seats.w;
         const oldB = room.seats.b;
         room.seats.w = oldB;
         room.seats.b = oldW;
+        if (room.isBotRoom && room.botColor) {
+          room.botColor = room.botColor === 'w' ? 'b' : 'w';
+        }
         room.rematchVotes.clear();
         room.state = createInitialGameState(room.settings);
 
@@ -269,6 +358,7 @@ wss.on('connection', (ws) => {
         }
       }
       broadcastRoom(room);
+      scheduleBotTurn(room);
       return;
     }
   });

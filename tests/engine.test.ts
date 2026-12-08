@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { chooseBotAction, isBotTurn } from '../shared/bot';
 import { createInitialBoard, generateLegalMoves } from '../shared/chess';
 import { applyAction, createInitialGameState, sanitizeStateForPlayer } from '../shared/engine';
 import { compareEvaluatedHands, evaluateBestHand, evaluateFiveCards } from '../shared/poker';
@@ -143,5 +144,17 @@ describe('Shahoker Engine', () => {
     expect(state.winner).toBe('w');
     expect(state.players.b.stack).toBe(0);
     expect(state.players.w.stack).toBe(2000);
+  });
+
+  it('bot vs bot plays valid moves without errors', () => {
+    const state = createInitialGameState(settings6x6);
+    for (let step = 0; step < 40 && state.phase !== 'game_over'; step++) {
+      const actor = isBotTurn(state, 'w') ? 'w' : isBotTurn(state, 'b') ? 'b' : null;
+      expect(actor).not.toBeNull();
+      const action = chooseBotAction(state, actor!);
+      expect(action).not.toBeNull();
+      const res = applyAction(state, actor!, action!);
+      expect(res.ok).toBe(true);
+    }
   });
 });
