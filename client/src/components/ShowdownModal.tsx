@@ -18,7 +18,7 @@ export const ShowdownModal: React.FC<ShowdownModalProps> = ({ game, onAck }) => 
 
   return (
     <div className="fixed inset-0 z-40 flex items-center justify-center bg-slate-950/80 backdrop-blur-xs p-3">
-      <div className="w-full max-w-lg rounded-2xl bg-slate-900 border border-emerald-500/40 shadow-2xl p-4 sm:p-6 space-y-4">
+      <div className="animate-modal-in w-full max-w-lg rounded-2xl bg-slate-900 border border-emerald-500/40 shadow-2xl p-4 sm:p-6 space-y-4">
         <div className="text-center space-y-1">
           <span className="inline-block rounded-full bg-emerald-500/20 text-emerald-300 px-3 py-0.5 text-xs font-bold uppercase">
             Шоудаун • Банк {s.potWon}

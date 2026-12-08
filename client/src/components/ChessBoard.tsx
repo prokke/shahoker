@@ -1,5 +1,5 @@
-import React, { useMemo, useState } from 'react';
-import { ChessMove, Color, Coord, PIECE_WEIGHT, Piece, PieceType } from '@shared/types';
+import React, { useEffect, useMemo, useState } from 'react';
+import { ChessMove, Color, Coord, LastMoveInfo, PIECE_WEIGHT, Piece, PieceType } from '@shared/types';
 
 interface ChessBoardProps {
   board: (Piece | null)[][];
@@ -8,6 +8,8 @@ interface ChessBoardProps {
   legalMoves: ChessMove[];
   canInteract: boolean;
   inCheck: Color | null;
+  lastMove?: LastMoveInfo | null;
+  conflictMove?: ChessMove | null;
   onMove: (move: ChessMove) => void;
 }
 
@@ -16,11 +18,16 @@ const PIECE_SYMBOLS: Record<Color, Record<PieceType, string>> = {
   b: { k: '♚', q: '♛', r: '♜', b: '♝', n: '♞', p: '♟' },
 };
 
-const PieceGraphic: React.FC<{ piece: Piece }> = ({ piece }) => {
+const PieceGraphic: React.FC<{ piece: Piece; animate?: boolean }> = ({
+  piece,
+  animate = false,
+}) => {
   const isWhite = piece.color === 'w';
   return (
     <span
       className={`select-none leading-none text-[clamp(1.6rem,6.5vw,2.9rem)] sm:text-[clamp(2rem,4vw,3rem)] transition-transform ${
+        animate ? 'animate-piece-pop' : ''
+      } ${
         isWhite
           ? 'text-white drop-shadow-[0_2px_2px_rgba(0,0,0,0.85)]'
           : 'text-slate-950 drop-shadow-[0_1px_1px_rgba(255,255,255,0.45)]'
@@ -41,10 +48,17 @@ export const ChessBoard: React.FC<ChessBoardProps> = ({
   legalMoves,
   canInteract,
   inCheck,
+  lastMove,
+  conflictMove,
   onMove,
 }) => {
   const [selected, setSelected] = useState<Coord | null>(null);
   const [pendingPromoMoves, setPendingPromoMoves] = useState<ChessMove[] | null>(null);
+
+  useEffect(() => {
+    setSelected(null);
+    setPendingPromoMoves(null);
+  }, [board, canInteract]);
 
   const rows = useMemo(() => {
     const arr = Array.from({ length: boardSize }, (_, i) => i);
@@ -116,24 +130,40 @@ export const ChessBoard: React.FC<ChessBoardProps> = ({
             const isCapture = targetMoves.some((m) => m.isCapture);
             const isKingChecked =
               inCheck && piece?.type === 'k' && piece.color === inCheck;
+            const isLastFrom =
+              lastMove && lastMove.from.row === r && lastMove.from.col === c;
+            const isLastTo =
+              lastMove && lastMove.to.row === r && lastMove.to.col === c;
+            const isConflictFrom =
+              conflictMove && conflictMove.from.row === r && conflictMove.from.col === c;
+            const isConflictTo =
+              conflictMove && conflictMove.to.row === r && conflictMove.to.col === c;
 
             const showRank = c === (perspective === 'w' ? 0 : boardSize - 1);
             const showFile = r === (perspective === 'w' ? boardSize - 1 : 0);
+
+            const squareBg = isKingChecked
+              ? 'bg-rose-600/90'
+              : isConflictFrom || isConflictTo
+              ? 'bg-amber-500/75 animate-pulse'
+              : isSelected
+              ? 'bg-amber-400/85'
+              : isLastFrom || isLastTo
+              ? lastMove?.kind === 'counterattack'
+                ? 'bg-rose-400/65'
+                : isLight
+                ? 'bg-[#e7d47c]'
+                : 'bg-[#8ea14e]'
+              : isLight
+              ? 'bg-[#e8dcc4]'
+              : 'bg-[#5c7a67]';
 
             return (
               <button
                 key={`${r}-${c}`}
                 type="button"
                 onClick={() => handleSquareClick(r, c)}
-                className={`relative flex items-center justify-center transition-colors focus:outline-none ${
-                  isKingChecked
-                    ? 'bg-rose-600/90'
-                    : isSelected
-                    ? 'bg-amber-400/80'
-                    : isLight
-                    ? 'bg-[#e8dcc4]'
-                    : 'bg-[#5c7a67]'
-                }`}
+                className={`relative flex items-center justify-center transition-colors focus:outline-none ${squareBg}`}
               >
                 {showRank && (
                   <span
@@ -154,7 +184,12 @@ export const ChessBoard: React.FC<ChessBoardProps> = ({
                   </span>
                 )}
 
-                {piece && <PieceGraphic piece={piece} />}
+                {piece && (
+                  <PieceGraphic
+                    piece={piece}
+                    animate={Boolean(isLastTo && lastMove?.kind !== 'counterattack')}
+                  />
+                )}
 
                 {/* Legal move indicator */}
                 {isTarget && !isCapture && (

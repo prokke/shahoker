@@ -111,6 +111,20 @@ export interface PlayerState {
   swapUsedInHand: boolean;
 }
 
+export interface LastMoveInfo {
+  from: Coord;
+  to: Coord;
+  color: Color;
+  kind: 'move' | 'capture' | 'counterattack' | 'tie';
+}
+
+export interface GameEventBanner {
+  id: number;
+  title: string;
+  subtitle?: string;
+  tone: 'info' | 'conflict' | 'win';
+}
+
 export interface GameState {
   settings: GameSettings;
   boardSize: number; // 8 or 6
@@ -142,6 +156,9 @@ export interface GameState {
 
   logs: GameLogEntry[];
   nextLogId: number;
+  lastMove: LastMoveInfo | null;
+  lastEvent: GameEventBanner | null;
+  nextEventId: number;
 }
 
 // Sanitized state sent to a specific player (hides opponent hole cards & deck)

@@ -68,11 +68,23 @@ export function createInitialGameState(settings: GameSettings): GameState {
     inCheck: null,
     logs: [],
     nextLogId: 1,
+    lastMove: null,
+    lastEvent: null,
+    nextEventId: 1,
   };
 
   addLog(state, `Партия началась (${settings.mode}, стек ${settings.startingStack}).`, 'info');
   startNewHand(state);
   return state;
+}
+
+function setEvent(
+  state: GameState,
+  title: string,
+  subtitle?: string,
+  tone: 'info' | 'conflict' | 'win' = 'info'
+) {
+  state.lastEvent = { id: state.nextEventId++, title, subtitle, tone };
 }
 
 function addLog(
@@ -117,6 +129,12 @@ export function startNewHand(state: GameState): void {
   addLog(
     state,
     `Раздача #${state.handNumber}: анте ${anteW}/${anteB}, банк ${state.pot}. Флоп: ${state.communityCards.map(formatCard).join(' ')}`,
+    'info'
+  );
+  setEvent(
+    state,
+    `Раздача #${state.handNumber}`,
+    `Анте ${anteW}/${anteB} • Флоп: ${state.communityCards.map(formatCard).join(' ')}`,
     'info'
   );
 }
@@ -182,6 +200,7 @@ function advanceHandProgress(state: GameState): void {
     const turnCard = state.deck.pop()!;
     state.communityCards.push(turnCard);
     addLog(state, `Тёрн (4-я карта): ${formatCard(turnCard)}`, 'info');
+    setEvent(state, 'Открыт Тёрн', `4-я карта: ${formatCard(turnCard)}`, 'info');
   }
 
   // After 4 full moves (8 half-moves): reveal River
@@ -189,6 +208,7 @@ function advanceHandProgress(state: GameState): void {
     const riverCard = state.deck.pop()!;
     state.communityCards.push(riverCard);
     addLog(state, `Ривер (5-я карта): ${formatCard(riverCard)}`, 'info');
+    setEvent(state, 'Открыт Ривер', `5-я карта: ${formatCard(riverCard)}`, 'info');
   }
 
   // After 6 full moves (12 half-moves) without showdown: end hand, rollover pot
@@ -282,6 +302,12 @@ export function applyAction(
         `${COLOR_NAMES_RU[playerColor]}: ${PIECE_NAMES_RU[movingPiece.type]} ${fromAlg} → ${toAlg}`,
         'move'
       );
+      state.lastMove = {
+        from: matched.from,
+        to: matched.to,
+        color: playerColor,
+        kind: 'move',
+      };
 
       state.turn = oppositeColor(playerColor);
       if (!checkChessEnd(state)) {
@@ -448,6 +474,18 @@ export function applyAction(
         `${COLOR_NAMES_RU[playerColor]} сбросили карты (Фолд). ${COLOR_NAMES_RU[conflict.attackerColor]} забирают фигуру и банк ${potWon}.`,
         'conflict'
       );
+      state.lastMove = {
+        from: conflict.move.from,
+        to: conflict.move.to,
+        color: conflict.attackerColor,
+        kind: 'capture',
+      };
+      setEvent(
+        state,
+        'Фолд защитника',
+        `${COLOR_NAMES_RU[conflict.attackerColor]} забирают фигуру и банк ${potWon}`,
+        'conflict'
+      );
 
       state.conflict = null;
       state.phase = 'chess';
@@ -464,6 +502,12 @@ export function applyAction(
       addLog(
         state,
         `${COLOR_NAMES_RU[playerColor]} отступили (Фолд). ${COLOR_NAMES_RU[conflict.defenderColor]} сохраняют фигуру и забирают банк ${potWon}.`,
+        'conflict'
+      );
+      setEvent(
+        state,
+        'Атакующий отступил',
+        `${COLOR_NAMES_RU[conflict.defenderColor]} сохраняют фигуру и забирают ${potWon}`,
         'conflict'
       );
 
@@ -593,11 +637,13 @@ function resolveShowdown(state: GameState): void {
     state.enPassantTarget = null;
     state.players[att].stack += potWon;
     state.turn = def;
+    state.lastMove = { from: conflict.move.from, to: conflict.move.to, color: att, kind: 'capture' };
   } else if (outcome === 'defender_win') {
     // Counterattack: remove attacking piece, defender stays!
     state.board[conflict.move.from.row][conflict.move.from.col] = null;
     state.enPassantTarget = null;
     state.players[def].stack += potWon;
+    state.lastMove = { from: conflict.move.from, to: conflict.move.to, color: def, kind: 'counterattack' };
     // Safeguard: if removing attacker's pinned piece leaves attacker in check, attacker must resolve check
     if (isKingInCheck(state.board, att)) {
       state.turn = att;
@@ -611,6 +657,7 @@ function resolveShowdown(state: GameState): void {
     state.players[att].stack += half + rem;
     state.players[def].stack += half;
     state.turn = def;
+    state.lastMove = { from: conflict.move.from, to: conflict.move.to, color: att, kind: 'tie' };
   }
 
   state.lastShowdown = {
@@ -704,6 +751,9 @@ export function sanitizeStateForPlayer(
     inCheck: state.inCheck,
     logs: state.logs,
     nextLogId: state.nextLogId,
+    lastMove: state.lastMove,
+    lastEvent: state.lastEvent,
+    nextEventId: state.nextEventId,
     myColor: viewerColor,
     legalMoves,
   };

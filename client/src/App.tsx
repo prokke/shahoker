@@ -12,7 +12,7 @@ import {
   Wifi,
   WifiOff,
 } from 'lucide-react';
-import { BoardMode, ChessMove, ClientAction, ClientGameState, Color } from '@shared/types';
+import { BoardMode, ChessMove, ClientAction, ClientGameState, Color, GameEventBanner } from '@shared/types';
 import { ChessBoard } from './components/ChessBoard';
 import { ConflictModal } from './components/ConflictModal';
 import { PlayingCard } from './components/PlayingCard';
@@ -51,6 +51,8 @@ export function App() {
   const [rulesOpen, setRulesOpen] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
+  const [activeEvent, setActiveEvent] = useState<GameEventBanner | null>(null);
+  const lastSeenEventIdRef = useRef<number>(0);
 
   const showToast = useCallback((msg: string) => {
     setToast(msg);
@@ -99,6 +101,11 @@ export function App() {
           setSeats(msg.seats);
           setRematchVotes(msg.rematchVotes || []);
           setGame(msg.state);
+          const ev = msg.state?.lastEvent as GameEventBanner | null | undefined;
+          if (ev && ev.id !== lastSeenEventIdRef.current) {
+            lastSeenEventIdRef.current = ev.id;
+            setActiveEvent(ev);
+          }
         } else if (msg.type === 'error') {
           showToast(msg.message);
         }
@@ -119,6 +126,12 @@ export function App() {
       wsRef.current?.close();
     };
   }, [connectWs]);
+
+  useEffect(() => {
+    if (!activeEvent) return;
+    const t = setTimeout(() => setActiveEvent(null), 2600);
+    return () => clearTimeout(t);
+  }, [activeEvent]);
 
   const sendMsg = (payload: unknown) => {
     if (!wsRef.current || wsRef.current.readyState !== WebSocket.OPEN) {
@@ -473,14 +486,31 @@ export function App() {
               </div>
             </div>
 
-            <div className="flex gap-1">
-              {game.players[topColor].holeCards
-                ? game.players[topColor].holeCards!.map((c, i) => (
-                    <PlayingCard key={i} card={c} size="sm" />
-                  ))
-                : Array.from({ length: game.players[topColor].cardCount }).map((_, i) => (
-                    <PlayingCard key={i} faceDown size="sm" />
-                  ))}
+            <div className="flex items-center gap-2">
+              {isBotRoom && game.turn === topColor && game.phase === 'chess' && (
+                <span className="text-[11px] font-semibold text-indigo-300 animate-pulse">
+                  Думает...
+                </span>
+              )}
+              <div className="flex gap-1">
+                {game.players[topColor].holeCards
+                  ? game.players[topColor].holeCards!.map((c, i) => (
+                      <PlayingCard
+                        key={`${game.handNumber}-top-${i}`}
+                        card={c}
+                        size="sm"
+                        dealDelayMs={i * 90}
+                      />
+                    ))
+                  : Array.from({ length: game.players[topColor].cardCount }).map((_, i) => (
+                      <PlayingCard
+                        key={`${game.handNumber}-top-back-${i}`}
+                        faceDown
+                        size="sm"
+                        dealDelayMs={i * 90}
+                      />
+                    ))}
+              </div>
             </div>
           </div>
 
@@ -492,6 +522,8 @@ export function App() {
             legalMoves={game.legalMoves}
             canInteract={canMoveOnBoard}
             inCheck={game.inCheck}
+            lastMove={game.lastMove}
+            conflictMove={game.conflict?.move ?? null}
             onMove={(m: ChessMove) => sendAction({ type: 'move', move: m })}
           />
 
@@ -522,7 +554,7 @@ export function App() {
             <div className="flex items-center gap-2">
               {game.phase === 'chess' && (
                 <span
-                  className={`hidden sm:inline-block text-xs font-bold px-2.5 py-1 rounded-full ${
+                  className={`text-[11px] sm:text-xs font-bold px-2 sm:px-2.5 py-1 rounded-full ${
                     game.turn === game.myColor
                       ? 'bg-emerald-500/20 text-emerald-300'
                       : 'bg-slate-800 text-slate-400'
@@ -534,10 +566,20 @@ export function App() {
               <div className="flex gap-1.5">
                 {game.players[bottomColor].holeCards
                   ? game.players[bottomColor].holeCards!.map((c, i) => (
-                      <PlayingCard key={i} card={c} size="sm" />
+                      <PlayingCard
+                        key={`${game.handNumber}-bot-${i}`}
+                        card={c}
+                        size="sm"
+                        dealDelayMs={150 + i * 90}
+                      />
                     ))
                   : Array.from({ length: game.players[bottomColor].cardCount }).map((_, i) => (
-                      <PlayingCard key={i} faceDown size="sm" />
+                      <PlayingCard
+                        key={`${game.handNumber}-bot-back-${i}`}
+                        faceDown
+                        size="sm"
+                        dealDelayMs={150 + i * 90}
+                      />
                     ))}
               </div>
             </div>
@@ -594,7 +636,12 @@ export function App() {
                 {[0, 1, 2, 3, 4].map((idx) => {
                   const card = game.communityCards[idx];
                   return card ? (
-                    <PlayingCard key={idx} card={card} size="md" />
+                    <PlayingCard
+                      key={`${game.handNumber}-comm-${idx}`}
+                      card={card}
+                      size="md"
+                      dealDelayMs={idx < 3 ? idx * 100 : 80}
+                    />
                   ) : (
                     <div
                       key={idx}
@@ -657,6 +704,24 @@ export function App() {
       <ConflictModal game={game} onAction={sendAction} />
       <ShowdownModal game={game} onAck={() => sendAction({ type: 'ack_showdown' })} />
       <RulesModal open={rulesOpen} onClose={() => setRulesOpen(false)} />
+
+      {activeEvent && game.phase !== 'conflict' && game.phase !== 'showdown_pause' && (
+        <div
+          key={activeEvent.id}
+          className={`animate-banner-pop fixed top-14 left-1/2 z-30 pointer-events-none rounded-2xl px-4 py-2.5 shadow-2xl border text-center backdrop-blur-md ${
+            activeEvent.tone === 'conflict'
+              ? 'bg-amber-950/90 border-amber-400/60 text-amber-100'
+              : activeEvent.tone === 'win'
+              ? 'bg-emerald-950/90 border-emerald-400/60 text-emerald-100'
+              : 'bg-slate-900/90 border-emerald-500/40 text-white'
+          }`}
+        >
+          <div className="text-sm font-extrabold tracking-tight">{activeEvent.title}</div>
+          {activeEvent.subtitle && (
+            <div className="text-[11px] text-slate-300 mt-0.5">{activeEvent.subtitle}</div>
+          )}
+        </div>
+      )}
 
       {toast && (
         <div className="fixed bottom-4 left-1/2 -translate-x-1/2 z-50 rounded-xl bg-slate-800 border border-slate-600 px-4 py-2.5 text-sm font-medium text-white shadow-xl">

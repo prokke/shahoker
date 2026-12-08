@@ -8,6 +8,7 @@ interface PlayingCardProps {
   highlight?: boolean;
   onClick?: () => void;
   actionLabel?: string;
+  dealDelayMs?: number;
 }
 
 const RANK_LABELS: Record<number, string> = {
@@ -31,7 +32,11 @@ export const PlayingCard: React.FC<PlayingCardProps> = ({
   highlight = false,
   onClick,
   actionLabel,
+  dealDelayMs,
 }) => {
+  const dealStyle =
+    dealDelayMs !== undefined ? { animationDelay: `${dealDelayMs}ms` } : undefined;
+  const dealClass = dealDelayMs !== undefined ? 'animate-card-deal' : '';
   const sizeClasses = {
     sm: 'w-10 h-14 text-xs rounded-md',
     md: 'w-12 h-[4.25rem] sm:w-14 sm:h-20 text-sm sm:text-base rounded-lg',
@@ -41,7 +46,8 @@ export const PlayingCard: React.FC<PlayingCardProps> = ({
   if (faceDown || !card) {
     return (
       <div
-        className={`${sizeClasses} relative flex items-center justify-center border border-emerald-500/30 bg-gradient-to-br from-emerald-900 to-slate-900 shadow-md select-none`}
+        style={dealStyle}
+        className={`${sizeClasses} ${dealClass} relative flex items-center justify-center border border-emerald-500/30 bg-gradient-to-br from-emerald-900 to-slate-900 shadow-md select-none`}
       >
         <div className="w-3/4 h-3/4 rounded border border-emerald-400/20 bg-[radial-gradient(circle_at_center,_rgba(16,185,129,0.18)_1px,_transparent_1px)] bg-[length:6px_6px]" />
       </div>
@@ -58,7 +64,8 @@ export const PlayingCard: React.FC<PlayingCardProps> = ({
     <Tag
       type={onClick ? 'button' : undefined}
       onClick={onClick}
-      className={`${sizeClasses} relative flex flex-col justify-between p-1 sm:p-1.5 bg-white shadow-md select-none transition-transform ${
+      style={dealStyle}
+      className={`${sizeClasses} ${dealClass} relative flex flex-col justify-between p-1 sm:p-1.5 bg-white shadow-md select-none transition-transform ${
         highlight ? 'ring-2 ring-amber-400 -translate-y-0.5' : 'border border-slate-300'
       } ${onClick ? 'cursor-pointer hover:-translate-y-1 active:scale-95' : ''}`}
     >
